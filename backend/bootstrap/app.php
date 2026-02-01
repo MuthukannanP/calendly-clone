@@ -12,8 +12,9 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Use Laravel's built-in CORS middleware
         $middleware->api(prepend: [
-            \App\Http\Middleware\NoCors::class,
+            \Illuminate\Http\Middleware\HandleCors::class,
         ]);
         
         // Remove stateful middleware for API-only application

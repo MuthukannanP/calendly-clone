@@ -102,7 +102,23 @@ export default function BookingContainer() {
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || `Booking failed: ${response.statusText}`);
+        
+        // Handle Laravel validation errors
+        if (errorData.errors && errorData.errors.email) {
+          throw new Error(errorData.errors.email[0]);
+        }
+        
+        // Handle single error messages
+        if (errorData.error) {
+          throw new Error(errorData.error);
+        }
+        
+        // Handle message field
+        if (errorData.message) {
+          throw new Error(errorData.message);
+        }
+        
+        throw new Error(`Booking failed: ${response.statusText}`);
       }
 
       await response.json();

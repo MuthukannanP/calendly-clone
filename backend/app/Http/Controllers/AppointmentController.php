@@ -20,31 +20,26 @@ class AppointmentController extends Controller
 
         $date = $request->date;
         
-        // Get all appointments for the given date
-        $appointments = Appointment::whereDate('start_time', $date)
-            ->where('status', 'confirmed')
-            ->with('timeSlots')
-            ->get();
-
-        $slots = [];
+        // Generate all possible slots for the date
+        $allSlots = $this->generateDefaultSlots($date);
         
-        foreach ($appointments as $appointment) {
-            foreach ($appointment->timeSlots as $timeSlot) {
-                $slots[] = [
-                    'id' => $timeSlot->id,
-                    'time' => Carbon::parse($timeSlot->start_time)->format('h:i A'),
-                    'available' => !$timeSlot->is_booked,
-                    'appointment_id' => $appointment->id
-                ];
+        // Get all booked slots for the given date
+        $bookedSlots = TimeSlot::whereDate('start_time', $date)
+            ->where('is_booked', true)
+            ->get()
+            ->keyBy(function($slot) {
+                return Carbon::parse($slot->start_time)->format('h:i A');
+            });
+
+        // Mark booked slots as unavailable
+        foreach ($allSlots as &$slot) {
+            if (isset($bookedSlots[$slot['time']])) {
+                $slot['available'] = false;
+                $slot['appointment_id'] = $bookedSlots[$slot['time']]->appointment_id;
             }
         }
 
-        // If no appointments exist, create default slots
-        if (empty($slots)) {
-            $slots = $this->generateDefaultSlots($date);
-        }
-
-        return response()->json(['slots' => $slots]);
+        return response()->json(['slots' => $allSlots]);
     }
 
     public function createBooking(Request $request)
@@ -54,8 +49,47 @@ class AppointmentController extends Controller
             'slotId' => 'required|string',
             'time' => 'required|string',
             'name' => 'required|string|max:255',
-            'email' => 'required|email|max:255'
+            'email' => [
+                'required',
+                'email',
+                'max:255',
+                function ($attribute, $value, $fail) use ($request) {
+                    // Check appointments with guest relationship
+                    $exists = Appointment::whereHas('guest', function ($query) use ($value) {
+                        $query->where('email', $value);
+                    })
+                    ->whereDate('start_time', $request->date)
+                    ->exists();
+
+                    // Also check through time slots for more comprehensive check
+                    if (!$exists) {
+                        $exists = TimeSlot::whereHas('guest', function ($query) use ($value) {
+                            $query->where('email', $value);
+                        })
+                        ->whereHas('appointment', function ($query) use ($request) {
+                            $query->whereDate('start_time', $request->date);
+                        })
+                        ->exists();
+                    }
+
+                    if ($exists) {
+                        $fail('You already have an appointment scheduled for this date.');
+                    }
+                },
+            ],
+        ], [
+            'email.required' => 'Email address is required',
+            'email.email' => 'Please enter a valid email address',
+            'name.required' => 'Name is required',
+            'date.required' => 'Date is required',
+            'time.required' => 'Time is required',
         ]);
+
+            // Create or get user first
+            $user = User::firstOrCreate(
+                ['email' => $request->email],
+                ['name' => $request->name, 'password' => Hash::make(uniqid())]
+            );
 
         try {
             // Check if it's a default slot (starts with 'default_')
@@ -63,6 +97,7 @@ class AppointmentController extends Controller
                 // Create a new appointment and time slot for default slots
                 $appointment = Appointment::create([
                     'host_id' => 1, // Default host user
+                    'guest_id' => $user->id, // Set guest_id immediately
                     'title' => 'Appointment with ' . $request->name,
                     'description' => 'Booking for ' . $request->email,
                     'start_time' => $request->date . ' ' . $request->time,
@@ -73,10 +108,10 @@ class AppointmentController extends Controller
                 // Create time slot
                 $slot = TimeSlot::create([
                     'appointment_id' => $appointment->id,
-                    'guest_id' => null,
+                    'guest_id' => $user->id, // Set guest_id immediately
                     'start_time' => $request->date . ' ' . $request->time,
                     'end_time' => $request->date . ' ' . date('H:i', strtotime($request->time) + 1800),
-                    'is_booked' => false,
+                    'is_booked' => true, // Mark as booked immediately since we're creating it for a booking
                 ]);
             } else {
                 // Handle existing slot
@@ -85,16 +120,10 @@ class AppointmentController extends Controller
                 if ($slot->is_booked) {
                     return response()->json(['error' => 'This slot is already booked'], 422);
                 }
+                
+                // Book the slot
+                $slot->book($user->id);
             }
-
-            // Create or get user
-            $user = User::firstOrCreate(
-                ['email' => $request->email],
-                ['name' => $request->name, 'password' => Hash::make(uniqid())]
-            );
-
-            // Book the slot
-            $slot->book($user->id);
 
             return response()->json([
                 'message' => 'Booking confirmed successfully',
