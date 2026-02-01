@@ -1,6 +1,16 @@
 # 🗓️ Calendly Clone
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Online-green)](https://muthukannangp.github.io/calendly-clone/)
+[![GitHub stars](https://img.shields.io/github/stars/MuthukannanP/calendly-clone.svg?style=social&label=Star)](https://github.com/MuthukannanP/calendly-clone)
+
 A full-stack appointment scheduling application built with Laravel (backend) and React (frontend).
+
+## 🌟 Live Demo
+
+**👉 Try it now:** https://muthukannangp.github.io/calendly-clone/
+
+> **Note**: The frontend is deployed on GitHub Pages. For full functionality, run the backend locally following the setup instructions below.
 
 ## ✨ Features
 
